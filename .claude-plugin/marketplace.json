@@ -1,0 +1,6 @@
+{
+  "name": "closed-title",
+  "owner": { "name": "PieroJF" },
+  "description": "Rename a finished Claude Code session to [closed] <project> · <topic>, by command or by asking Claude",
+  "plugins": [{ "name": "closed-title", "source": "./" }]
+}

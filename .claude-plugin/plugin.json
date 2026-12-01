@@ -1,0 +1,8 @@
+{
+  "name": "closed-title",
+  "version": "0.2.0",
+  "description": "/closed renombra la sesión a [closed] <proyecto> · <nombre>, tomando proyecto y tema de la última etiqueta 📁; Claude puede hacer lo mismo con la herramienta close cuando se lo pides",
+  "author": { "name": "PieroJF" },
+  "license": "MIT",
+  "repository": "https://github.com/PieroJF/closed-title"
+}
