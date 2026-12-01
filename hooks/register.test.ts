@@ -25,6 +25,7 @@ type WorldOptions = {
   files?: Record<string, string>
   messages?: typeof LABELLED
   rename?: 'echo' | 'yield' | 'supersede' | 'silent' | 'throw'
+  exit?: 'ok' | 'throw'
   messagesError?: string
 }
 
@@ -34,6 +35,9 @@ function world(on: On, opts: WorldOptions = {}) {
     commands: [] as string[],
     tools: [] as string[],
     renames: [] as string[],
+    /** Every /exit the mod ran, with the commands it ran in order (`order`). */
+    exits: 0,
+    order: [] as string[],
     toasts: [] as string[],
     logs: [] as string[],
     /** The id `session.id` answers: a test moves it, as /clear or /resume do. */
@@ -63,9 +67,16 @@ function world(on: On, opts: WorldOptions = {}) {
     w.logs.push(e.text)
     return { value: undefined }
   })
+  on('command.run', { command: 'exit' }, (): CommandRunResult => {
+    if (opts.exit === 'throw') throw new Error('exit unavailable')
+    w.exits += 1
+    w.order.push('exit')
+    return {}
+  })
   on('command.run', { command: 'rename' }, ($, e): CommandRunResult => {
     if (opts.rename === 'throw') throw new Error('rename unavailable')
     w.renames.push(e.args)
+    w.order.push('rename')
     if (opts.rename === 'silent') return {}
     if (opts.rename === 'supersede') return { text: 'Session is named: otra (a newer rename landed first)' }
     if (opts.rename === 'yield') {
@@ -92,11 +103,12 @@ describe('close tool', () => {
     const w = world(on, { files: { [TITLE_FILE]: '{"customTitle":"CXENV · Prueba vieja","by":"hook"}' } })
     await $.session.start(START)
     const ran = await $.tool.call({ tool: TOOL_NAME })
-    expect(ran.result).toBe('Renombrando la sesión a [closed] CLENV · Mod /closed')
+    expect(ran.result).toBe('Renombrando la sesión a [closed] CLENV · Mod /closed y saliendo con /exit')
     expect(w.renames).toEqual([])
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.renames).toEqual(['[closed] CLENV · Mod /closed'])
     expect(w.toasts).toEqual(['sesión renombrada a [closed] CLENV · Mod /closed'])
+    expect(w.order).toEqual(['rename', 'exit'])
   })
 
   test('session_name wins over the label', async ($, on) => {
@@ -139,11 +151,12 @@ describe('/closed', () => {
     const w = world(on, { files: { [TITLE_FILE]: '{"customTitle":"CXENV · Prueba vieja","by":"hook"}' } })
     await $.session.start(START)
     const ran = await $.command.run(closed())
-    expect(ran.text).toBe('Renombrando la sesión a [closed] CLENV · Mod /closed')
+    expect(ran.text).toBe('Renombrando la sesión a [closed] CLENV · Mod /closed y saliendo con /exit')
     expect(w.renames).toEqual([])
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.renames).toEqual(['[closed] CLENV · Mod /closed'])
     expect(w.toasts).toEqual(['sesión renombrada a [closed] CLENV · Mod /closed'])
+    expect(w.order).toEqual(['rename', 'exit'])
   })
 
   test('keeps a name the person chose and puts the project in front', async ($, on) => {
@@ -187,13 +200,14 @@ describe('/closed', () => {
     expect(w.renames).toEqual([])
   })
 
-  test('already closed with that title: says so and renames nothing', async ($, on) => {
+  test('already closed with that title: renames nothing and only exits', async ($, on) => {
     const w = world(on, { files: { [TITLE_FILE]: '{"customTitle":"[closed] CLENV · Mod /closed","by":"command"}' } })
     await $.session.start(START)
     const ran = await $.command.run(closed())
-    expect(ran.text).toBe('La sesión ya se llama [closed] CLENV · Mod /closed.')
+    expect(ran.text).toBe('La sesión ya se llama [closed] CLENV · Mod /closed: saliendo con /exit.')
     await w.clock.advance(RENAME_DELAY_MS * 4)
     expect(w.renames).toEqual([])
+    expect(w.exits).toBe(1)
   })
 
   test('a second /closed before the timer fires replaces the first', async ($, on) => {
@@ -220,6 +234,7 @@ describe('/closed', () => {
       expect(w.renames).toEqual([])
       expect(w.toasts.length).toBe(1)
       expect(w.toasts[0]).toContain('cancelado')
+      expect(w.exits).toBe(0)
     })
   }
 
@@ -231,6 +246,7 @@ describe('/closed', () => {
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.renames).toEqual([])
     expect(w.toasts[0]).toContain('cancelado')
+    expect(w.exits).toBe(0)
   })
 
   test('a superseded rename is reported as such', async ($, on) => {
@@ -239,6 +255,7 @@ describe('/closed', () => {
     await $.command.run(closed())
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.toasts).toEqual(['otro /rename llegó antes: la sesión se queda como otra'])
+    expect(w.exits).toBe(0)
   })
 
   test('a yielded name is reported', async ($, on) => {
@@ -247,6 +264,7 @@ describe('/closed', () => {
     await $.command.run(closed())
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.toasts).toEqual(['sesión renombrada a [closed] CLENV · Mod /closed-azul-gato: otra sesión abierta ya tenía [closed] CLENV · Mod /closed'])
+    expect(w.exits).toBe(1)
   })
 
   test('an unconfirmed rename is reported and frees the command', async ($, on) => {
@@ -256,6 +274,7 @@ describe('/closed', () => {
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.toasts.length).toBe(1)
     expect(w.toasts[0]).toContain('no confirmó')
+    expect(w.exits).toBe(0)
     const again = await $.command.run(closed())
     expect(again.text).toContain('Renombrando')
   })
@@ -267,7 +286,51 @@ describe('/closed', () => {
     await w.clock.advance(RENAME_DELAY_MS)
     expect(w.toasts.length).toBe(1)
     expect(w.toasts[0]).toContain('/rename falló')
+    expect(w.exits).toBe(0)
     const again = await $.command.run(closed())
     expect(again.text).toContain('Renombrando')
+  })
+})
+
+describe('/exit after the close', () => {
+  const HEADLESS = { ...START, isInteractive: false } as const
+
+  test('a -p session is renamed and left to end by itself', async ($, on) => {
+    const w = world(on)
+    await $.session.start(HEADLESS)
+    const ran = await $.command.run(closed())
+    expect(ran.text).toBe('Renombrando la sesión a [closed] CLENV · Mod /closed')
+    await w.clock.advance(RENAME_DELAY_MS)
+    expect(w.renames).toEqual(['[closed] CLENV · Mod /closed'])
+    expect(w.exits).toBe(0)
+  })
+
+  test('a -p session that already holds the title: says so and runs nothing', async ($, on) => {
+    const w = world(on, { files: { [TITLE_FILE]: '{"customTitle":"[closed] CLENV · Mod /closed","by":"command"}' } })
+    await $.session.start(HEADLESS)
+    const ran = await $.command.run(closed())
+    expect(ran.text).toBe('La sesión ya se llama [closed] CLENV · Mod /closed.')
+    await w.clock.advance(RENAME_DELAY_MS * 4)
+    expect(w.order).toEqual([])
+  })
+
+  test('a failing /exit is reported and the session stays open', async ($, on) => {
+    const w = world(on, { exit: 'throw' })
+    await $.session.start(START)
+    await $.tool.call({ tool: TOOL_NAME })
+    await w.clock.advance(RENAME_DELAY_MS)
+    expect(w.renames).toEqual(['[closed] CLENV · Mod /closed'])
+    expect(w.toasts.length).toBe(2)
+    expect(w.toasts[1]).toContain('/exit falló')
+  })
+
+  test('another session when the timer fires on an already closed one: nothing exits', async ($, on) => {
+    const w = world(on, { files: { [TITLE_FILE]: '{"customTitle":"[closed] CLENV · Mod /closed","by":"command"}' } })
+    await $.session.start(START)
+    await $.command.run(closed())
+    w.sid = 'sid-2'
+    await w.clock.advance(RENAME_DELAY_MS)
+    expect(w.exits).toBe(0)
+    expect(w.toasts[0]).toContain('cancelado')
   })
 })

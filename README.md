@@ -12,7 +12,15 @@ It works two ways:
   The tool's description tells the model never to call it on its own initiative.
 
 Both build the title the same way and rename the session a moment later through the
-built-in `/rename`, then show a toast with the result.
+built-in `/rename`, then show a toast with the result. In an interactive session the mod
+then runs `/exit`, so closing a session is one step. It exits only after a rename that
+landed (or when the session already holds the closed title): a failed, unconfirmed or
+superseded rename, or a `/clear` or resume in between, leaves the session open. A `-p` run
+is renamed and left to end by itself.
+
+The tool's rename and exit wait until Claude's reply is finished, so the model is told to
+call it last. It reads labels from finished replies only: the reply that calls it is not
+read yet.
 
 ## Where the title comes from
 
